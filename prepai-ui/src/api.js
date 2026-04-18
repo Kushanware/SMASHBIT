@@ -11,6 +11,78 @@ function safeJsonParse(value, fallback) {
   }
 }
 
+/* ─── Daily Quota Constants ───────────────────────────── */
+export const DAILY_LIMITS = {
+  'resume-analyze': 2,
+  'studyplan-generate': 2,
+  'interview-start': 3,
+  'interview-reply': 20,
+};
+
+/* ─── Quota Helpers ───────────────────────────────────── */
+
+/**
+ * Check how many times a user has used a feature today.
+ * Returns { allowed, used, limit }.
+ */
+export async function checkDailyQuota(userId, feature) {
+  const supabase = requireSupabase();
+  const limit = DAILY_LIMITS[feature] ?? 5;
+  const today = new Date().toISOString().split('T')[0];
+
+  try {
+    const { data } = await supabase
+      .from('ai_usage')
+      .select('count')
+      .eq('user_id', userId)
+      .eq('feature', feature)
+      .eq('usage_date', today)
+      .maybeSingle();
+
+    const used = data?.count ?? 0;
+    return { allowed: used < limit, used, limit };
+  } catch {
+    // Fail-open: allow if we can't check
+    return { allowed: true, used: 0, limit };
+  }
+}
+
+/**
+ * Increment usage counter for a feature. Call after a successful AI call.
+ */
+export async function incrementUsage(userId, feature) {
+  const supabase = requireSupabase();
+  const today = new Date().toISOString().split('T')[0];
+
+  try {
+    const { data: existing } = await supabase
+      .from('ai_usage')
+      .select('id, count')
+      .eq('user_id', userId)
+      .eq('feature', feature)
+      .eq('usage_date', today)
+      .maybeSingle();
+
+    if (existing) {
+      await supabase
+        .from('ai_usage')
+        .update({ count: existing.count + 1 })
+        .eq('id', existing.id);
+    } else {
+      await supabase.from('ai_usage').insert({
+        user_id: userId,
+        feature,
+        usage_date: today,
+        count: 1,
+      });
+    }
+  } catch {
+    // Non-critical — don't block the user
+  }
+}
+
+/* ─── Auth Functions ──────────────────────────────────── */
+
 export async function signUpWithEmail({ email, password, name }) {
   const supabase = requireSupabase();
 
@@ -91,6 +163,8 @@ export function mapAuthUser(user) {
   };
 }
 
+/* ─── Profile Functions ───────────────────────────────── */
+
 export async function upsertProfile(profile) {
   const supabase = requireSupabase();
 
@@ -117,8 +191,16 @@ export async function getProfile(userId) {
   return data;
 }
 
+/* ─── Resume Analysis (with quota) ────────────────────── */
+
 export async function analyzeResume({ userId, resumeText, role }) {
   const supabase = requireSupabase();
+
+  // Check daily quota
+  const quota = await checkDailyQuota(userId, 'resume-analyze');
+  if (!quota.allowed) {
+    throw new Error(`QUOTA_EXCEEDED:You've used all ${quota.limit} resume analyses for today. Try again tomorrow.`);
+  }
 
   let aiResult = null;
   try {
@@ -153,6 +235,9 @@ export async function analyzeResume({ userId, resumeText, role }) {
     .single();
 
   if (error) throw error;
+
+  // Increment usage after successful call
+  await incrementUsage(userId, 'resume-analyze');
 
   return {
     atsScore: saved.ats_score,
@@ -197,8 +282,16 @@ export async function listResumeAnalyses(userId, limit = 5) {
   return data || [];
 }
 
+/* ─── Interview (with quota) ──────────────────────────── */
+
 export async function startInterview({ userId, type }) {
   const supabase = requireSupabase();
+
+  // Check daily quota
+  const quota = await checkDailyQuota(userId, 'interview-start');
+  if (!quota.allowed) {
+    throw new Error(`QUOTA_EXCEEDED:You've used all ${quota.limit} interview sessions for today. Try again tomorrow.`);
+  }
 
   let firstQuestion = null;
   try {
@@ -229,14 +322,25 @@ export async function startInterview({ userId, type }) {
     content: question,
   });
 
+  // Increment usage after successful start
+  await incrementUsage(userId, 'interview-start');
+
   return {
     sessionId: session.id,
     question,
   };
 }
 
-export async function replyInterview({ sessionId, answer }) {
+export async function replyInterview({ userId, sessionId, answer }) {
   const supabase = requireSupabase();
+
+  // Check daily quota for replies
+  if (userId) {
+    const quota = await checkDailyQuota(userId, 'interview-reply');
+    if (!quota.allowed) {
+      throw new Error(`QUOTA_EXCEEDED:You've reached the reply limit (${quota.limit}/day). Continue tomorrow.`);
+    }
+  }
 
   const { error: saveUserError } = await supabase.from('interview_messages').insert({
     session_id: sessionId,
@@ -246,20 +350,22 @@ export async function replyInterview({ sessionId, answer }) {
 
   if (saveUserError) throw saveUserError;
 
-  let nextQuestion = null;
+  let aiData = null;
   try {
     const { data, error } = await supabase.functions.invoke('interview-reply', {
       body: { sessionId, answer },
     });
 
-    if (!error && data?.question) {
-      nextQuestion = data.question;
+    if (!error && data) {
+      aiData = data;
     }
   } catch {
-    nextQuestion = null;
+    aiData = null;
   }
 
-  const aiText = nextQuestion || 'Great response. What is one project where you made measurable impact?';
+  const aiText = aiData?.question || 'Great response. What is one project where you made measurable impact?';
+  const aiFeedback = aiData?.feedback || null;
+  const aiScore = aiData?.score || null;
 
   const { error: saveAiError } = await supabase.from('interview_messages').insert({
     session_id: sessionId,
@@ -269,7 +375,12 @@ export async function replyInterview({ sessionId, answer }) {
 
   if (saveAiError) throw saveAiError;
 
-  return { question: aiText };
+  // Increment usage after successful reply
+  if (userId) {
+    await incrementUsage(userId, 'interview-reply');
+  }
+
+  return { question: aiText, feedback: aiFeedback, score: aiScore };
 }
 
 export async function getInterviewMessages(sessionId) {
@@ -285,8 +396,16 @@ export async function getInterviewMessages(sessionId) {
   return data || [];
 }
 
+/* ─── Study Plan (with quota) ─────────────────────────── */
+
 export async function generateStudyPlan({ userId, goal, daysLeft, level }) {
   const supabase = requireSupabase();
+
+  // Check daily quota
+  const quota = await checkDailyQuota(userId, 'studyplan-generate');
+  if (!quota.allowed) {
+    throw new Error(`QUOTA_EXCEEDED:You've used all ${quota.limit} study plan generations for today. Try again tomorrow.`);
+  }
 
   let generatedPlan = null;
   try {
@@ -323,6 +442,9 @@ export async function generateStudyPlan({ userId, goal, daysLeft, level }) {
     .single();
 
   if (error) throw error;
+
+  // Increment usage after successful generation
+  await incrementUsage(userId, 'studyplan-generate');
 
   return {
     id: data.id,
@@ -425,3 +547,35 @@ export async function getUserStats(userId) {
     goalPercent,
   };
 }
+
+/* ─── DSA Practice ────────────────────────────────────── */
+
+export async function generateDSAQuestion({ topic, difficulty }) {
+  const supabase = requireSupabase();
+
+  let result = null;
+  try {
+    const { data, error } = await supabase.functions.invoke('dsa-generate', {
+      body: { topic, difficulty },
+    });
+    if (!error && data) {
+      result = data;
+    }
+  } catch (err) {
+    console.error("Failed to generate DSA question:", err);
+  }
+
+  // Fallback structure in case Gemini or Edge function fails
+  if (!result || !result.title) {
+    result = {
+      title: `Fallback: ${topic} (${difficulty})`,
+      desc: `A standard problem about ${topic} at ${difficulty} difficulty.`,
+      examples: `Input: [1,2,3]\nOutput: 6\nExplanation: Sum is 6`,
+      hint: `Think about how you can iterate optimally.`,
+      solution: `function solve(arr) {\n  return arr.reduce((a,b) => a+b, 0);\n}`
+    };
+  }
+
+  return result;
+}
+

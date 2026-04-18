@@ -137,3 +137,59 @@ create policy "Users can insert own study plans"
 on public.study_plans for insert
 to authenticated
 with check (auth.uid() = user_id);
+
+-- ============================================================
+-- AI Response Cache (shared across all users)
+-- ============================================================
+create table if not exists public.ai_cache (
+  id uuid primary key default gen_random_uuid(),
+  feature text not null,
+  input_hash text not null,
+  input_preview text,
+  response jsonb not null,
+  hit_count int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists idx_ai_cache_feature_hash
+  on public.ai_cache (feature, input_hash);
+
+-- ============================================================
+-- Per-User Daily API Usage Tracking
+-- ============================================================
+create table if not exists public.ai_usage (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  feature text not null,
+  usage_date date not null default current_date,
+  count int not null default 1,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists idx_ai_usage_user_feature_date
+  on public.ai_usage (user_id, feature, usage_date);
+
+-- ai_cache RLS
+alter table public.ai_cache enable row level security;
+
+create policy "Authenticated users can read ai_cache"
+  on public.ai_cache for select to authenticated using (true);
+
+create policy "Authenticated users can insert ai_cache"
+  on public.ai_cache for insert to authenticated with check (true);
+
+create policy "Authenticated users can update ai_cache"
+  on public.ai_cache for update to authenticated using (true) with check (true);
+
+-- ai_usage RLS
+alter table public.ai_usage enable row level security;
+
+create policy "Users can read own ai_usage"
+  on public.ai_usage for select to authenticated using (auth.uid() = user_id);
+
+create policy "Users can insert own ai_usage"
+  on public.ai_usage for insert to authenticated with check (auth.uid() = user_id);
+
+create policy "Users can update own ai_usage"
+  on public.ai_usage for update to authenticated
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);

@@ -1,4 +1,5 @@
 import { corsHeaders, generateGeminiJson, jsonResponse } from '../_shared/gemini.ts';
+import { normalizeInput, hashInput, checkCache, saveCache } from '../_shared/cache.ts';
 
 type StudyPlanItem = {
   day: string;
@@ -43,6 +44,23 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'goal is required' }, { status: 400 });
     }
 
+    // ── Cache-First: normalize and check ──────────────
+    const normalized = normalizeInput('studyplan-generate', {
+      goal,
+      daysLeft: daysLeft ?? 30,
+      level: level || 'beginner',
+    });
+    const inputHash = await hashInput(normalized);
+    const cached = await checkCache('studyplan-generate', inputHash);
+
+    if (cached) {
+      console.log('Cache HIT for studyplan-generate');
+      return jsonResponse(cached);
+    }
+
+    console.log('Cache MISS for studyplan-generate — calling Gemini');
+
+    // ── Gemini call ───────────────────────────────────
     const prompt = [
       'You are a placement prep planner.',
       'Create a compact study roadmap and return JSON only in this form:',
@@ -62,8 +80,13 @@ Deno.serve(async (req) => {
     });
 
     const plan = normalizePlan(generated?.plan);
+    const result = { plan };
 
-    return jsonResponse({ plan });
+    // ── Save to cache ─────────────────────────────────
+    const preview = `goal=${goal} level=${level} days=${daysLeft}`;
+    await saveCache('studyplan-generate', inputHash, preview, result);
+
+    return jsonResponse(result);
   } catch (error) {
     console.error('studyplan-generate error', error);
     return jsonResponse({ plan: fallbackPlan }, { status: 200 });

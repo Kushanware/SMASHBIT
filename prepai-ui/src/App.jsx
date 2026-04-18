@@ -34,18 +34,30 @@ function App() {
   }, []);
 
   const syncUserProfile = useCallback(async (authUser) => {
-    // First, try to fetch existing profile without modifying it
-    let currentProfile = await getProfile(authUser.id);
+    let currentProfile = null;
 
-    // If profile doesn't exist, create a minimal one
-    if (!currentProfile) {
-      const baseProfile = {
-        id: authUser.id,
-        full_name: authUser.name,
-        email: authUser.email,
-      };
-      await upsertProfile(baseProfile);
+    try {
+      // First, try to fetch existing profile without modifying it
       currentProfile = await getProfile(authUser.id);
+
+      // If profile doesn't exist, create a minimal one
+      if (!currentProfile) {
+        const baseProfile = {
+          id: authUser.id,
+          full_name: authUser.name,
+          email: authUser.email,
+        };
+        await upsertProfile(baseProfile);
+        currentProfile = await getProfile(authUser.id);
+      }
+    } catch {
+      // Keep user logged in even if profile sync fails temporarily.
+      currentProfile = {
+        id: authUser.id,
+        email: authUser.email,
+        full_name: authUser.name,
+        onboarding_completed: false,
+      };
     }
 
     setProfile(currentProfile);
@@ -84,27 +96,39 @@ function App() {
         if (session?.user) {
           const mappedUser = mapAuthUser(session.user);
           await syncUserProfile(mappedUser);
+        } else {
+          setUser(null);
+          setProfile(null);
+          setActiveTab('dashboard');
+          setAppView('auth');
         }
+      } catch {
+        if (!isMounted) return;
+        setUser(null);
+        setProfile(null);
+        setActiveTab('dashboard');
+        setAppView('auth');
       } finally {
         if (isMounted) setAuthReady(true);
       }
     };
 
-    initAuth();
+    void initAuth();
 
-    const { data: authListener } = onAuthStateChange(async (session) => {
+    const { data: authListener } = onAuthStateChange(async (event, session) => {
       try {
         if (session?.user) {
           const mappedUser = mapAuthUser(session.user);
           await syncUserProfile(mappedUser);
-        } else {
+        } else if (event === 'SIGNED_OUT') {
           setUser(null);
           setProfile(null);
           setActiveTab('dashboard');
-          setAppView('landing');
+          setAppView('auth');
         }
       } catch {
         setUser(null);
+        setProfile(null);
         setActiveTab('dashboard');
         setAppView('auth');
       }
@@ -130,11 +154,11 @@ function App() {
   const renderContent = () => {
     switch (activeTab) {
       case 'dashboard': return <Dashboard user={user} profile={profile} userId={user?.id} setActiveTab={setActiveTab} />;
-      case 'resume': return profile?.goal_type === 'placement' ? <ResumeAnalyzer userId={user?.id} /> : <Dashboard user={user} profile={profile} userId={user?.id} setActiveTab={setActiveTab} />;
+      case 'resume': return profile?.goal_type === 'placement' ? <ResumeAnalyzer userId={user?.id} profile={profile} onProfileSaved={setProfile} /> : <Dashboard user={user} profile={profile} userId={user?.id} setActiveTab={setActiveTab} />;
       case 'interview': return <MockInterview userId={user?.id} />;
       case 'studyplan': return <StudyPlan userId={user?.id} />;
-      case 'notes': return <Notes />;
-      case 'dsa': return <DSA />;
+      case 'notes': return <Notes user={user} />;
+      case 'dsa': return <DSA profile={profile} onProfileSaved={setProfile} />;
       case 'profile': return <Profile user={user} profile={profile} userId={user?.id} onProfileSaved={setProfile} />;
       default: return <Dashboard user={user} profile={profile} userId={user?.id} setActiveTab={setActiveTab} />;
     }
@@ -142,24 +166,45 @@ function App() {
 
   const handleStart = () => setAppView('auth');
 
-  const handleLogin = (loggedInUser) => {
-    void syncUserProfile(loggedInUser);
+  const handleLogin = async (loggedInUser) => {
+    // Optimistic transition: user should not feel stuck on auth while profile sync runs.
+    setUser(loggedInUser);
+    setProfile((prev) => prev || {
+      id: loggedInUser.id,
+      email: loggedInUser.email,
+      full_name: loggedInUser.name,
+      onboarding_completed: false,
+    });
+    setAppView('onboarding');
+
+    try {
+      await syncUserProfile(loggedInUser);
+    } catch {
+      // Keep optimistic state; auth listener/session sync will reconcile.
+    }
   };
 
   const handleLogout = async () => {
     if (!isSupabaseConfigured) {
       setUser(null);
+      setProfile(null);
       setActiveTab('dashboard');
-      setAppView('landing');
+      setAppView('auth');
       return;
     }
 
     try {
       await signOutUser();
+      // Do not rely solely on auth listener timing for UI transition.
+      setUser(null);
+      setProfile(null);
+      setActiveTab('dashboard');
+      setAppView('auth');
     } catch {
       setUser(null);
+      setProfile(null);
       setActiveTab('dashboard');
-      setAppView('landing');
+      setAppView('auth');
     }
   };
 

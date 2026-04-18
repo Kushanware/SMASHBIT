@@ -55,32 +55,62 @@ function extractText(responseJson: any) {
 
 export async function generateGeminiText(prompt: string, options: GeminiJsonOptions = {}) {
   const { apiKey, model, baseUrl } = getGeminiConfig();
-  const response = await fetch(`${baseUrl}/models/${model}:generateContent?key=${apiKey}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: options.temperature ?? 0.4,
-        maxOutputTokens: options.maxOutputTokens ?? 1024,
-      },
-    }),
-  });
+  const maxRetries = 3;
+  let attempt = 0;
+  
+  while (attempt < maxRetries) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000); // 20-second timeout
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Gemini request failed: ${response.status} ${errorText}`);
+    try {
+      const response = await fetch(`${baseUrl}/models/${model}:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: options.temperature ?? 0.4,
+            maxOutputTokens: options.maxOutputTokens ?? 2048,
+          },
+        }),
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        if (response.status === 429 || response.status >= 500) {
+          throw new Error(`Retryable Gemini error: ${response.status}`);
+        }
+        const errorText = await response.text();
+        throw new Error(`Gemini request failed: ${response.status} ${errorText}`);
+      }
+
+      const data = await response.json();
+      const text = extractText(data);
+      if (!text) {
+        throw new Error('Gemini returned an empty response');
+      }
+
+      return text;
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      attempt++;
+      
+      const isRetryable = err.name === 'AbortError' || err.message.includes('Retryable');
+      if (!isRetryable || attempt >= maxRetries) {
+        throw err;
+      }
+      
+      // Exponential backoff: 1s, 2s, 4s...
+      const backoffDelay = Math.pow(2, attempt - 1) * 1000;
+      console.warn(`Attempt ${attempt} failed, retrying in ${backoffDelay}ms...`);
+      await new Promise(res => setTimeout(res, backoffDelay));
+    }
   }
-
-  const data = await response.json();
-  const text = extractText(data);
-  if (!text) {
-    throw new Error('Gemini returned an empty response');
-  }
-
-  return text;
+  throw new Error('Gemini request failed after max retries');
 }
 
 export async function generateGeminiJson<T>(prompt: string, options: GeminiJsonOptions = {}): Promise<T> {

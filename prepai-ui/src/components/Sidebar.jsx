@@ -6,22 +6,32 @@ import {
   BookOpen, 
   Code2, 
   UserRound,
-  Menu
+  Menu,
+  LineChart,
+  FileArchive,
+  Zap
 } from 'lucide-react';
 
 export default function Sidebar({ activeTab, setActiveTab, isOpen, setIsOpen, goalType }) {
-  const tabs = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'interview', label: 'Mock Interview', icon: MessageSquare },
-    { id: 'studyplan', label: 'Study Plan', icon: Calendar },
-    { id: 'notes', label: 'Notes Summarizer', icon: BookOpen },
-    { id: 'dsa', label: 'DSA Practice', icon: Code2 },
-    { id: 'profile', label: 'Profile', icon: UserRound },
+  const allTabs = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, type: 'all' },
+    { id: 'examplan', label: 'Exam Planner', icon: Calendar, type: 'exam' },
+    { id: 'pyq', label: 'PYQ Analyzer', icon: FileArchive, type: 'exam' },
+    { id: 'revision', label: 'Revision Mode', icon: Zap, type: 'exam' },
+    { id: 'resume', label: 'Resume Review', icon: FileText, type: 'placement' },
+    { id: 'interview', label: 'Mock Interview', icon: MessageSquare, type: 'placement' },
+    { id: 'studyplan', label: 'Study Plan', icon: Calendar, type: 'placement' },
+    { id: 'dsa', label: 'DSA Practice', icon: Code2, type: 'placement' },
+    { id: 'notes', label: 'Notes Summarizer', icon: BookOpen, type: 'all' },
+    { id: 'progress', label: 'Progress Tracker', icon: LineChart, type: 'all' },
+    { id: 'profile', label: 'Profile', icon: UserRound, type: 'all' },
   ];
 
-  if (goalType === 'placement') {
-    tabs.splice(1, 0, { id: 'resume', label: 'Resume Analyzer', icon: FileText });
-  }
+  const tabs = allTabs.filter(tab => 
+    tab.type === 'all' || 
+    goalType === 'both' || 
+    tab.type === goalType
+  );
 
   const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
 

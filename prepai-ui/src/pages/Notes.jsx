@@ -1,82 +1,339 @@
+// src/pages/Notes.jsx - Notes Summarizer Page
+
 import { useState } from 'react';
-import { Copy, FileText, CheckCircle2 } from 'lucide-react';
+import { Copy, Download, Loader } from 'lucide-react';
+import { summarizeNotes } from '../api.extended';
+import '../styles/forms.css';
 
-export default function Notes() {
-  const [text, setText] = useState('');
-  const [summary, setSummary] = useState('');
+export default function Notes({ user }) {
+  const [mode, setMode] = useState('paste');
+  const [notesText, setNotesText] = useState('');
+  const [subject, setSubject] = useState('');
   const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
 
-  const handleSummarize = () => {
-    if (!text.trim()) return;
+  const handleSummarize = async () => {
+    if (!subject.trim() || !notesText.trim()) {
+      setError('Please enter subject and notes text');
+      return;
+    }
+
     setLoading(true);
-    // Simulate API Call
-    setTimeout(() => {
+    setError(null);
+    setResult(null);
+
+    try {
+      const summary = await summarizeNotes({
+        userId: user?.id,
+        subject: subject.trim(),
+        text: notesText.trim(),
+      });
+
+      setResult({
+        subject: summary.subject,
+        originalLength: notesText.length,
+        summary: summary.summary,
+        keyPoints: summary.key_points || [],
+        formulas: summary.formulas || [],
+        likelyQuestions: summary.likely_questions || [],
+      });
+    } catch (err) {
+      console.error('Error summarizing notes:', err);
+      setError('Failed to summarize notes. Please try again.');
+    } finally {
       setLoading(false);
-      setSummary("• Gemini helps students prepare for interviews.\n• The platform provides resume analysis, mock interviews, and study plans.\n• AI-generated summaries save time reading long texts.\n• DSA practice modules improve problem-solving skills.");
-    }, 1500);
+    }
   };
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(summary);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopyToClipboard = (text) => {
+    navigator.clipboard.writeText(text);
+    alert('Copied to clipboard!');
   };
 
   return (
-    <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px', height: '100%' }}>
-      <div>
-        <h1 style={{ fontSize: '24px', fontWeight: 'bold' }}>Notes Summarizer</h1>
-        <p style={{ color: 'var(--text-secondary)', marginTop: '8px' }}>Paste long texts, lecture transcripts, or articles. Gemini will summarize them for quick revision.</p>
+    <div className="page-container">
+      <div className="page-header">
+        <h1>📝 Notes Summarizer</h1>
+        <p>Quick revision tool for exams and placements</p>
       </div>
 
-      <div style={{ display: 'flex', gap: '24px', flex: 1, minHeight: '400px' }}>
-        <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '600' }}>
-            <FileText size={20} color="var(--text-secondary)" /> Source Text
+      <div className="page-content">
+        {/* Mode Selection */}
+        <div className="card mb-20">
+          <div className="mode-selector">
+            <button
+              className={`mode-btn ${mode === 'paste' ? 'active' : ''}`}
+              onClick={() => setMode('paste')}
+            >
+              Paste Text
+            </button>
+            <button
+              className={`mode-btn ${mode === 'upload' ? 'active' : ''}`}
+              onClick={() => setMode('upload')}
+            >
+              Upload File
+            </button>
           </div>
-          <textarea 
-            placeholder="Paste your text here..."
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            style={{ flex: 1, resize: 'none', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', fontSize: '14px', lineHeight: '1.6' }}
-          />
-          <button 
-            className="btn btn-primary" 
-            onClick={handleSummarize}
-            disabled={loading || !text.trim()}
-          >
-            {loading ? 'Summarizing...' : 'Summarize Text'}
-          </button>
         </div>
 
-        <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', background: 'var(--bg-main)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '600' }}>
-              <FileText size={20} color="var(--accent-primary)" /> Summary Output
+        {error && (
+          <div className="alert alert-danger mb-20">
+            <p>{error}</p>
+          </div>
+        )}
+
+        {/* Input Section */}
+        {!result && (
+          <div className="card">
+            <h2 className="card-title">📘 Input Your Notes</h2>
+
+            <div className="form-group">
+              <label>Subject / Topic</label>
+              <input
+                type="text"
+                placeholder="e.g., Data Structures, Organic Chemistry, OS Concepts"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+              />
             </div>
-            {summary && (
-              <button 
-                className="btn-outline" 
-                onClick={handleCopy}
-                style={{ padding: '6px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', border: 'none' }}
-              >
-                {copied ? <CheckCircle2 size={16} color="var(--accent-primary)" /> : <Copy size={16} />}
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            )}
-          </div>
-          <div style={{ flex: 1, padding: '16px', background: 'var(--bg-card)', borderRadius: '8px', border: '1px solid var(--border-color)', overflowY: 'auto' }}>
-            {summary ? (
-              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '14px', lineHeight: '1.6', color: 'var(--text-primary)' }}>
-                {summary}
-              </pre>
+
+            {mode === 'paste' ? (
+              <div className="form-group">
+                <label>Paste Your Notes</label>
+                <textarea
+                  placeholder="Paste your class notes, lecture material, or any text you want to summarize..."
+                  value={notesText}
+                  onChange={(e) => setNotesText(e.target.value)}
+                />
+                <p className="form-help">
+                  {notesText.length} characters
+                </p>
+              </div>
             ) : (
-              <p style={{ color: 'var(--text-secondary)', textAlign: 'center', marginTop: '40px' }}>Your summary will appear here.</p>
+              <div className="form-group">
+                <label>Upload Text File</label>
+                <input
+                  type="file"
+                  accept=".txt"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = (event) => {
+                        setNotesText(event.target?.result || '');
+                      };
+                      reader.readAsText(file);
+                    }
+                  }}
+                />
+              </div>
             )}
+
+            <button
+              className="btn btn-primary btn-block"
+              onClick={handleSummarize}
+              disabled={loading}
+            >
+              {loading ? (
+                <>
+                  <Loader size={18} className="spin" />
+                  Summarizing...
+                </>
+              ) : (
+                'Summarize Notes'
+              )}
+            </button>
           </div>
-        </div>
+        )}
+
+        {/* Results Section */}
+        {result && (
+          <div className="space-y-4">
+            {/* Summary */}
+            <div className="card">
+              <div className="flex-between mb-10">
+                <h2 className="card-title">Summary</h2>
+                <button
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => handleCopyToClipboard(result.summary)}
+                >
+                  <Copy size={14} /> Copy
+                </button>
+              </div>
+              <p className="result-text">{result.summary}</p>
+            </div>
+
+            {/* Key Points */}
+            {result.keyPoints.length > 0 && (
+              <div className="card">
+                <h3 className="card-title">🔑 Key Points</h3>
+                <ul className="points-list">
+                  {result.keyPoints.map((point, idx) => (
+                    <li key={idx}>{point}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Formulas */}
+            {result.formulas.length > 0 && (
+              <div className="card">
+                <h3 className="card-title">📐 Important Formulas</h3>
+                <ul className="points-list">
+                  {result.formulas.map((formula, idx) => (
+                    <li key={idx} className="formula-item">
+                      {formula}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Likely Questions */}
+            {result.likelyQuestions.length > 0 && (
+              <div className="card">
+                <h3 className="card-title">❓ Likely Exam Questions</h3>
+                <ul className="questions-list">
+                  {result.likelyQuestions.map((question, idx) => (
+                    <li key={idx} className="question-item">
+                      {question}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="card button-group">
+              <button className="btn btn-secondary" onClick={() => {
+                setResult(null);
+                setNotesText('');
+                setSubject('');
+              }}>
+                ← Summarize Another
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  const content = `
+NOTES SUMMARY - ${result.subject}
+=====================================
+
+SUMMARY:
+${result.summary}
+
+KEY POINTS:
+${result.keyPoints.map((p, i) => `${i + 1}. ${p}`).join('\n')}
+
+FORMULAS:
+${result.formulas.join('\n')}
+
+LIKELY QUESTIONS:
+${result.likelyQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+                  `;
+                  const blob = new Blob([content], { type: 'text/plain' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${result.subject}-summary.txt`;
+                  a.click();
+                }}
+              >
+                <Download size={16} /> Export Summary
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+
+      <style>{`
+        .mode-selector {
+          display: flex;
+          gap: 12px;
+        }
+
+        .mode-btn {
+          flex: 1;
+          padding: 12px;
+          border: 2px solid var(--border-light);
+          background: white;
+          border-radius: 6px;
+          cursor: pointer;
+          font-weight: 600;
+          transition: all 0.3s;
+        }
+
+        .mode-btn.active {
+          border-color: var(--primary);
+          background: #e3f2fd;
+          color: var(--primary);
+        }
+
+        .result-text {
+          color: var(--text-dark);
+          line-height: 1.8;
+          font-size: 14px;
+        }
+
+        .points-list {
+          list-style: none;
+          padding: 0;
+        }
+
+        .points-list li {
+          padding: 12px 0;
+          border-bottom: 1px solid var(--border-light);
+          font-size: 14px;
+        }
+
+        .points-list li:last-child {
+          border-bottom: none;
+        }
+
+        .formula-item {
+          background: #f8f9fa;
+          padding: 12px;
+          border-radius: 4px;
+          margin-bottom: 8px;
+          font-family: monospace;
+          border: none !important;
+        }
+
+        .questions-list {
+          list-style: decimal;
+          padding-left: 24px;
+        }
+
+        .question-item {
+          padding: 8px 0;
+          color: var(--text-dark);
+          font-size: 14px;
+          border: none !important;
+        }
+
+        .space-y-4 > * + * {
+          margin-top: 16px;
+        }
+
+        .flex-between {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .mb-10 { margin-bottom: 10px; }
+        .mb-20 { margin-bottom: 20px; }
+
+        .spin {
+          animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+      `}</style>
     </div>
   );
 }

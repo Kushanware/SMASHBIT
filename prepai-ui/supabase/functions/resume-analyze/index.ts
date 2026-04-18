@@ -21,8 +21,8 @@ const fallbackResponse: ResumeResponse = {
 function normalizeFeedback(value: unknown): ResumeFeedback[] {
   if (!Array.isArray(value)) return fallbackResponse.feedback;
 
-  const feedback = value
-    .map((item) => ({
+  const feedback: ResumeFeedback[] = value
+    .map((item): ResumeFeedback => ({
       type: item?.type === 'good' ? 'good' : 'bad',
       text: typeof item?.text === 'string' ? item.text.trim() : '',
     }))
@@ -51,7 +51,9 @@ Deno.serve(async (req) => {
       '{"atsScore": number from 0 to 100, "feedback": [{"type": "good" | "bad", "text": string}]}',
       'Guidelines:',
       '- Keep feedback specific and practical.',
-      '- Include 2 to 4 concise feedback items.',
+      '- Include 4 to 6 concise feedback items.',
+      '- Include at least 2 role-specific weaknesses (type="bad") based on missing skills/keywords for the target role.',
+      '- Mention concrete role gaps such as project depth, impact metrics, domain tools, or stack alignment when relevant.',
       '- Score should reflect overall ATS readiness.',
       '',
       'Resume text:',

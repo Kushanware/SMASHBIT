@@ -39,9 +39,19 @@ export default function Auth({ onLogin }) {
       }
 
       const data = await signInWithEmail({ email: email.trim(), password });
-      onLogin(mapAuthUser(data.user));
+      if (!data?.user) {
+        throw new Error('Login succeeded but user session was not returned. Please try again.');
+      }
+      await onLogin(mapAuthUser(data.user));
     } catch (authError) {
-      setError(authError.message || 'Authentication failed.');
+      const message = authError?.message || 'Authentication failed.';
+      if (message.toLowerCase().includes('invalid login credentials')) {
+        setError('Invalid email or password.');
+      } else if (message.toLowerCase().includes('email not confirmed')) {
+        setError('Please verify your email first, then login.');
+      } else {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }

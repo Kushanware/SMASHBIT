@@ -124,8 +124,9 @@ export default function Onboarding({ user, profile, onComplete }) {
             <label>
               Goal Type
               <select value={form.goalType} onChange={(e) => updateField('goalType', e.target.value)}>
-                <option value="placement">Placement</option>
-                <option value="exam">Exam</option>
+                <option value="placement">Placement Only</option>
+                <option value="exam">Exams Only</option>
+                <option value="both">Both (Best Option)</option>
               </select>
             </label>
             <label>
@@ -150,25 +151,29 @@ export default function Onboarding({ user, profile, onComplete }) {
             />
           </label>
 
-          <label>
-            Target Company / Exam
-            <input
-              type="text"
-              placeholder="e.g. Google or GATE"
-              value={form.targetCompany}
-              onChange={(e) => updateField('targetCompany', e.target.value)}
-            />
-          </label>
+          {(form.goalType === 'placement' || form.goalType === 'both') && (
+            <label>
+              Target Company / Goal
+              <input
+                type="text"
+                placeholder="e.g. Google or Frontend Engineer"
+                value={form.targetCompany}
+                onChange={(e) => updateField('targetCompany', e.target.value)}
+              />
+            </label>
+          )}
 
-          <label>
-            Target Subjects
-            <input
-              type="text"
-              placeholder="e.g. DSA, OS, DBMS"
-              value={form.targetSubjects}
-              onChange={(e) => updateField('targetSubjects', e.target.value)}
-            />
-          </label>
+          {(form.goalType === 'exam' || form.goalType === 'both') && (
+            <label>
+              Target Subjects
+              <input
+                type="text"
+                placeholder="e.g. DSA, OS, DBMS"
+                value={form.targetSubjects}
+                onChange={(e) => updateField('targetSubjects', e.target.value)}
+              />
+            </label>
+          )}
 
           <label>
             Main Goal

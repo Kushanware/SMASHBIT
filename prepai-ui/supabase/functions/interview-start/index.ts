@@ -1,4 +1,5 @@
 import { corsHeaders, generateGeminiJson, jsonResponse } from '../_shared/gemini.ts';
+import { normalizeInput, hashInput, checkCache, saveCache } from '../_shared/cache.ts';
 
 type InterviewResponse = {
   question: string;
@@ -19,6 +20,19 @@ Deno.serve(async (req) => {
     const { type } = await req.json();
     const interviewType = typeof type === 'string' ? type : 'technical';
 
+    // ── Cache-First: check for cached opening question ─
+    const normalized = normalizeInput('interview-start', { type: interviewType });
+    const inputHash = await hashInput(normalized);
+    const cached = await checkCache('interview-start', inputHash);
+
+    if (cached) {
+      console.log('Cache HIT for interview-start');
+      return jsonResponse(cached);
+    }
+
+    console.log('Cache MISS for interview-start — calling Gemini');
+
+    // ── Gemini call ───────────────────────────────────
     const prompt = [
       'You are an interview coach for placement prep.',
       `Interview type: ${interviewType}.`,
@@ -39,7 +53,12 @@ Deno.serve(async (req) => {
       ? generated.question.trim()
       : fallbackQuestions[interviewType] || fallbackQuestions.technical;
 
-    return jsonResponse({ question });
+    const result = { question };
+
+    // ── Save to cache ─────────────────────────────────
+    await saveCache('interview-start', inputHash, `type=${interviewType}`, result);
+
+    return jsonResponse(result);
   } catch (error) {
     console.error('interview-start error', error);
     const fallbackQuestion = fallbackQuestions.technical;
